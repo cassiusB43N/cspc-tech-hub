@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CSPC Tech Hub: Christmas Edition</title>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Mountains+of+Christmas:wght@700&family=Nunito:wght@400;700&display=swap" rel="stylesheet">
+<style>
+body{font-family:Nunito,sans-serif;background:linear-gradient(160deg,#08152f,#0a3b33 70%,#08152f) fixed;color:#f4f8ff;min-height:100vh}
+h1,h2{font-family:'Mountains of Christmas',serif}
+.hidden{display:none!important}
+.card{background:#ffffff12;border:1px solid #ffffff2b;border-radius:14px;padding:1rem}
+.btn{background:#c62835;color:#fff;border-radius:999px;padding:.45rem 1rem;font-weight:700}
+.btn:hover{background:#e0394a}
+.tab.on,.pick.on{background:#f2c14e;color:#08152f}
+.in{width:100%;background:#fff;color:#111;border-radius:8px;padding:.55rem .7rem}
+.flake{position:fixed;top:-20px;color:#fff;opacity:.6;pointer-events:none;animation:fall linear infinite;z-index:1}
+@keyframes fall{to{transform:translate(40px,110vh) rotate(360deg)}}
+.flip{perspective:800px;height:170px}.flip>div{position:relative;height:100%;transition:transform .6s;transform-style:preserve-3d}
+.flip.on>div{transform:rotateY(180deg)}
+.face{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden;border-radius:14px;padding:.7rem;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;border:3px solid #f2c14e}
+.front{background:linear-gradient(#f2c14e,#f2c14e) center/14px 100% no-repeat,linear-gradient(#f2c14e,#f2c14e) center/100% 14px no-repeat,#b3202e;font-size:2rem}
+.front span{background:#0a5c45;border-radius:99px;padding:.2rem .8rem;font-size:1rem}
+.back{background:#fffaf0;color:#08152f;transform:rotateY(180deg);font-size:.85rem;overflow:auto}
+.lamp{display:inline-block;padding:.3rem .7rem;border-radius:99px;background:#333;margin:2px}.lamp.hi{background:#f2c14e;color:#000;box-shadow:0 0 14px #f2c14e}
+#stage{background:linear-gradient(#ffffff0d 1px,transparent 1px) 0 0/22px 22px,linear-gradient(90deg,#ffffff0d 1px,transparent 1px) 0 0/22px 22px,#063d2b;border:3px solid #f2c14e;box-shadow:0 0 24px #f2c14e55 inset;min-height:260px}
+.wire{fill:none;stroke:#7d9c90;stroke-width:4;stroke-linejoin:round}.wire.live{stroke:#ffd54a;stroke-dasharray:10 5;animation:flow .6s linear infinite}
+@keyframes flow{to{stroke-dashoffset:-15}}
+#stage .btn{min-width:4.5rem;border:2px solid #f2c14e;box-shadow:0 4px 0 #0006}#stage .btn:active{transform:translateY(3px);box-shadow:none}
+#stage svg text{fill:#fff;font:700 14px Nunito,sans-serif;text-anchor:middle}
+progress{width:100%;height:8px;accent-color:#f2c14e}
+@media(prefers-reduced-motion:reduce){.wire.live{animation:none}.flip>div{transition:none}.flake{display:none}}
+</style>
+</head>
+<body>
+<div id="app">
+<header class="max-w-5xl mx-auto p-4 flex flex-wrap items-center justify-between gap-2">
+  <h1 class="text-3xl text-yellow-300">🎄 CSPC Tech Hub</h1>
+  <div class="flex flex-wrap gap-2 items-center text-sm">
+    <span class="card !py-1">⭐ <b id="navPoints">0</b> pts</span>
+    <button id="bgmBtn" class="btn" onclick="toggleBgm()">BGM: Off</button>
+    <button class="btn" onclick="stopGameMusic(false); nextTrack()">Next Track</button>
+    <button id="sfxBtn" class="btn" onclick="toggleSfx()">Game sounds: On</button>
+    <button id="profileBtn" class="btn" onclick="openModal(true)">Profile</button>
+  </div>
+</header>
+<nav id="tabs" class="max-w-5xl mx-auto px-4 flex flex-wrap gap-2"></nav>
+<main class="max-w-5xl mx-auto p-4 relative z-10">
+  <section id="facts"><h2 class="text-2xl">ECE fact gifts</h2><p id="factNote" class="mb-3"></p><div id="factList" class="grid grid-cols-2 sm:grid-cols-4 gap-3"></div></section>
+  <section id="games" class="hidden"><h2 class="text-2xl mb-2">Mini-games</h2><div id="levels" class="flex gap-2 mb-3"></div>
+    <div id="gameMenu" class="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4"></div>
+    <p class="text-sm mb-2 text-yellow-300">🛡️ Anti-cheat: while a question is open, leaving the page, opening another section or copying costs points.</p>
+    <div id="stage" class="card text-center">Pick a game to start earning points.</div></section>
+  <section id="board" class="hidden"><h2 class="text-2xl mb-3">Live leaderboard</h2><p id="boardNote" class="mb-2"></p><ol id="boardList" class="space-y-2"></ol></section>
+  <section id="cert" class="hidden text-center"><h2 class="text-2xl mb-3">Your certificate</h2>
+    <canvas id="certCanvas" width="1100" height="780" class="w-full rounded-xl mb-3"></canvas>
+    <button class="btn" onclick="downloadCert()">Download PNG</button></section>
+</main>
+</div>
+
+<div id="onboardingModal" class="hidden fixed inset-0 z-50 bg-black/80 flex items-start justify-center overflow-y-auto p-4">
+  <form id="profileForm" class="card !bg-[#0d2547] w-full max-w-md space-y-3 my-auto" onsubmit="saveProfile(event)" novalidate>
+    <h2 class="text-2xl text-yellow-300">Register to enter</h2>
+    <input id="fName" class="in" placeholder="Full name or alias" maxlength="40">
+    <input id="fEmail" class="in" type="email" placeholder="Email address" maxlength="80">
+    <input id="fCourse" class="in" placeholder="Course, department or school" maxlength="60">
+    <p>Choose a mascot, upload a photo, or take a live snap.</p>
+    <div id="mascots" class="flex gap-2 text-2xl"></div>
+    <input type="file" accept="image/*" onchange="uploadPhoto(this)" class="text-sm w-full">
+    <button type="button" class="btn" onclick="liveSnap()">Open camera / Snap</button>
+    <video id="cam" class="hidden w-full rounded" autoplay playsinline muted></video>
+    <div id="preview" class="text-4xl"></div>
+    <p id="formError" class="text-yellow-300" role="alert"></p>
+    <button class="btn w-full">Save profile</button>
+    <button type="button" id="cancelBtn" class="w-full underline" onclick="closeModal()">Cancel</button>
+  </form>
+</div>
+
+<script>
+// ===== PASTE YOUR FIREBASE CONFIG HERE =====
+const firebaseConfig = {
+  apiKey: "PASTE_API_KEY",
+  authDomain: "PASTE_PROJECT.firebaseapp.com",
+  databaseURL: "PASTE_DATABASE_URL",
+  projectId: "PASTE_PROJECT_ID",
+  appId: "PASTE_APP_ID"
+};
+const PLAYLIST = Array.from({ length: 11 }, (_, i) => `song${i + 1}.mp3`);
+
+let isAudioPlaying = false;
+let trackIndex = 0;
+let failedTracks = 0;
+const bgm = new Audio();
+let db = null, user = null, avatar = "", stream = null, gameToken = 0;
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
+const keyOf = email => email.replace(/[\.\#\$\/\[\]]/g, "_");
+const rand = n => Math.floor(Math.random() * n);
+const pick = a => a[rand(a.length)];
+const shuffle = a => [...a].sort(() => Math.random() - .5);
+const score = u => u ? Math.max(0, (Number(u.points) || 0) - (Number(u.penalty) || 0)) : 0;
+const isBad = s => !String(s || "").trim() || /guest/i.test(s);
+const face = a => String(a).startsWith("data:image/") ? `<img src="${esc(a)}" alt="" class="inline w-10 h-10 rounded-full object-cover">` : esc(a);
+
+/* ---------- Music ---------- */
+function loadTrack(){ bgm.src = PLAYLIST[trackIndex]; }
+function setBgmLabel(){ $("bgmBtn").textContent = "BGM: " + (isAudioPlaying ? "On" : "Off"); }
+function playBgm(){
+  bgm.play().then(() => { isAudioPlaying = true; failedTracks = 0; setBgmLabel(); })
+    .catch(err => { if (err.name === "NotAllowedError") { isAudioPlaying = false; setBgmLabel(); } });
+}
+function toggleBgm(){
+  stopGameMusic(false);
+  if (isAudioPlaying) { bgm.pause(); isAudioPlaying = false; setBgmLabel(); }
+  else { failedTracks = 0; isAudioPlaying = true; setBgmLabel(); if (bgm.error) loadTrack(); playBgm(); }
+}
+function nextTrack(){
+  trackIndex = (trackIndex + 1) % PLAYLIST.length;
+  loadTrack();
+  if (isAudioPlaying) playBgm();
+}
+bgm.addEventListener("ended", nextTrack);
+bgm.addEventListener("error", () => {
+  if (++failedTracks < PLAYLIST.length) nextTrack();
+  else { isAudioPlaying = false; $("bgmBtn").textContent = "BGM: songs not found"; }
+});
+loadTrack();
+document.addEventListener("click", e => {
+  if (!e.target.closest("header button")) { isAudioPlaying = true; if (gameLoop.paused) playBgm(); else setBgmLabel(); }
+}, { once: true });
+
+/* ---------- Game sounds (generated here, played with new Audio) ---------- */
+function makeWav(notes, step){
+  const rate = 11025, len = Math.floor(rate * step), size = len * notes.length;
+  const d = new DataView(new ArrayBuffer(44 + size));
+  const text = (at, t) => [...t].forEach((c, i) => d.setUint8(at + i, c.charCodeAt(0)));
+  text(0, "RIFF"); d.setUint32(4, 36 + size, true); text(8, "WAVEfmt ");
+  d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true);
+  d.setUint32(24, rate, true); d.setUint32(28, rate, true); d.setUint16(32, 1, true); d.setUint16(34, 8, true);
+  text(36, "data"); d.setUint32(40, size, true);
+  notes.forEach((hz, n) => { for (let i = 0; i < len; i++)
+    d.setUint8(44 + n * len + i, 128 + 60 * Math.sin(2 * Math.PI * hz * i / rate) * (1 - i / len)); });
+  return URL.createObjectURL(new Blob([d.buffer], { type: "audio/wav" }));
+}
+const LOOPS = {
+  quiz: makeWav([523,0,659,0,587,0,494,0], .3),
+  circuit: makeWav([262,392,523,392,294,440,587,440], .2),
+  arcade: makeWav([659,659,659,0,784,523,587,659], .16)
+};
+const SFX = { win: makeWav([523,659,784,1047], .1), lose: makeWav([330,262,196], .18), flip: makeWav([988,1319], .08) };
+const gameLoop = new Audio(), effect = new Audio();
+gameLoop.loop = true; gameLoop.volume = .35;
+let soundsOn = true;
+function sfx(type){ if (!soundsOn) return; effect.src = SFX[type]; effect.play().catch(() => {}); }
+function startGameMusic(title){
+  if (!soundsOn) return;
+  const type = /quiz|Acronym|Unscramble/i.test(title) ? "quiz" : /memory|Catch|Guess/i.test(title) ? "arcade" : "circuit";
+  bgm.pause(); gameLoop.src = LOOPS[type]; gameLoop.play().catch(() => {});
+}
+function stopGameMusic(resume = true){
+  gameLoop.pause();
+  if (resume && isAudioPlaying) playBgm();
+}
+function toggleSfx(){
+  soundsOn = !soundsOn;
+  if (!soundsOn) { effect.pause(); stopGameMusic(); }
+  $("sfxBtn").textContent = "Game sounds: " + (soundsOn ? "On" : "Off");
+}
+
+/* ---------- Profile ---------- */
+function store(){ try { localStorage.setItem("cspcUser", JSON.stringify(user)); } catch (e) {} }
+function updateUI(){
+  $("navPoints").textContent = score(user);
+  $("profileBtn").innerHTML = user ? face(user.avatar) + " " + esc(user.name) : "Profile";
+  drawCert(); renderFacts();
+}
+function setAvatar(a){
+  avatar = a;
+  $("preview").innerHTML = face(a);
+  document.querySelectorAll(".pick").forEach(b => b.classList.toggle("on", b.textContent === a));
+}
+function openModal(editing){
+  if (editing && !user) return;
+  $("fName").value = user ? user.name : "";
+  $("fEmail").value = user ? user.email : "";
+  $("fEmail").readOnly = !!user;
+  $("fCourse").value = user ? user.course : "";
+  setAvatar(user ? user.avatar : "");
+  $("formError").textContent = "";
+  $("cancelBtn").classList.toggle("hidden", !editing);
+  $("onboardingModal").classList.remove("hidden");
+  $("app").inert = true;
+}
+function stopCam(){
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null;
+  $("cam").classList.add("hidden");
+}
+function closeModal(){
+  if (!user) return;
+  stopCam();
+  $("onboardingModal").classList.add("hidden");
+  $("app").inert = false;
+}
+function shrink(source, w, h){
+  const c = document.createElement("canvas"); c.width = c.height = 96;
+  const s = Math.min(w, h);
+  c.getContext("2d").drawImage(source, (w - s) / 2, (h - s) / 2, s, s, 0, 0, 96, 96);
+  return c.toDataURL("image/jpeg", .75);
+}
+function uploadPhoto(input){
+  const file = input.files[0];
+  if (!file) return;
+  const img = new Image();
+  img.onload = () => { setAvatar(shrink(img, img.width, img.height)); URL.revokeObjectURL(img.src); };
+  img.onerror = () => $("formError").textContent = "That file is not a readable image.";
+  img.src = URL.createObjectURL(file);
+}
+async function liveSnap(){
+  const v = $("cam");
+  if (stream) {
+    if (!v.videoWidth) return;
+    setAvatar(shrink(v, v.videoWidth, v.videoHeight)); stopCam(); return;
+  }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
+    v.srcObject = stream; v.classList.remove("hidden");
+    $("formError").textContent = "Press the camera button again to snap.";
+  } catch (e) { $("formError").textContent = "Camera unavailable. Pick a mascot or upload a photo."; }
+}
+function saveProfile(e){
+  e.preventDefault();
+  const name = $("fName").value.trim(), email = $("fEmail").value.trim().toLowerCase(), course = $("fCourse").value.trim();
+  if ([name, email, course].some(isBad)) return $("formError").textContent = "Fill in every field. “Guest” is not allowed.";
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return $("formError").textContent = "Enter a valid email address.";
+  if (!avatar) return $("formError").textContent = "Choose an avatar.";
+  user = { name, email, course, avatar, points: user ? user.points : 0, read: (user && user.read) || [], penalty: (user && user.penalty) || 0 };
+  store(); closeModal(); updateUI(); syncScoreToCloud();
+}
+
+/* ---------- Firebase ---------- */
+function syncScoreToCloud(){
+  if (!db || !user) return;
+  const mine = { name: user.name, course: user.course, avatar: user.avatar, points: user.points, read: user.read || [], penalty: user.penalty || 0 };
+  db.ref("students/" + keyOf(user.email)).transaction(
+    cur => ({ ...mine, penalty: Math.max(mine.penalty, (cur && cur.penalty) || 0), points: Math.max(mine.points, (cur && cur.points) || 0), read: [...new Set([...((cur && cur.read) || []), ...mine.read])] }),
+    (err, ok, snap) => {
+      if (err) return $("boardNote").textContent = "Could not save your score: " + err.message;
+      if (ok) { const v = snap.val(); user.points = Math.max(user.points, v.points); user.penalty = Math.max(user.penalty || 0, v.penalty || 0); user.read = [...new Set([...(user.read || []), ...(v.read || [])])]; store(); updateUI(); }
+    });
+}
+function listenBoard(){
+  if (firebaseConfig.apiKey.startsWith("PASTE")) return $("boardNote").textContent = "Leaderboard offline: paste your Firebase config in index.html.";
+  try {
+    firebase.initializeApp(firebaseConfig);
+    db = firebase.database();
+    db.ref("students").on("value", snap => {
+      const rows = Object.entries(snap.val() || {})
+        .filter(([k, s]) => s && !isBad(k) && !isBad(s.name))
+        .sort((a, b) => score(b[1]) - score(a[1]));
+      $("boardNote").textContent = rows.length ? "" : "No registered students yet. Be the first to register!";
+      $("boardList").innerHTML = rows.map(([k, s], i) => {
+        const me = user && k === keyOf(user.email);
+        return `<li class="card flex items-center gap-3 ${me ? "!border-yellow-300 !bg-yellow-300/20" : ""}"><b>#${i + 1}</b><span class="text-2xl">${face(s.avatar)}</span><span class="flex-1 min-w-0 break-words"><b>${esc(s.name)}${me ? " (you)" : ""}</b><br><small>${esc(s.course)}</small></span><b>${score(s)} pts</b></li>`;
+      }).join("");
+    }, err => $("boardNote").textContent = "Cannot read leaderboard: " + err.message);
+  } catch (e) { $("boardNote").textContent = "Firebase setup error: " + e.message; }
+}
+function award(n){
+  if (!user) return;
+  user.points += n; store(); updateUI(); syncScoreToCloud();
+}
+
+/* ---------- Facts ---------- */
+const FACTS = `Ohm’s law: V = I × R.|Power: P = V × I.|Kirchhoff’s current law: current into a node equals current out.|Kirchhoff’s voltage law: voltages around a loop sum to zero.|Series resistances add directly.|Parallel resistance is below the smallest branch.|A capacitor stores energy in an electric field.|An inductor stores energy in a magnetic field.|A capacitor blocks steady DC.|An ideal inductor is a short circuit to steady DC.|An RC time constant is R × C.|An RL time constant is L ÷ R.|A diode mainly conducts in one direction.|A silicon diode drops about 0.7 V when conducting.|A Zener diode can regulate voltage in reverse breakdown.|LED means light-emitting diode.|A BJT has a base, collector and emitter.|A MOSFET has a gate, drain and source.|A BJT is controlled by base current.|A MOSFET gate is voltage controlled.|An SCR latches on until current falls below holding current.|A TRIAC can conduct in both directions.|A DIAC is often used to trigger a TRIAC.|An ideal op-amp has infinite input impedance.|An ideal op-amp has zero output impedance.|A rectifier converts AC to DC.|A filter capacitor reduces rectifier ripple.|Transformers work with changing magnetic flux.|The Philippine mains frequency is 60 Hz.|Frequency is the reciprocal of period.|Sine wave RMS is peak divided by √2.|Nyquist: sample above twice the highest signal frequency.|An ADC turns analog signals into digital values.|A DAC turns digital values into analog signals.|A flip-flop stores one bit.|NAND is a universal gate.|NOR is also a universal gate.|A multiplexer selects one of several inputs.|A byte has 8 bits.|One hex digit represents 4 bits.|AM varies a carrier’s amplitude.|FM varies a carrier’s frequency.|Wavelength equals wave speed divided by frequency.|Radio waves travel at light speed in a vacuum.|Antennas convert electrical signals to radio waves and back.|Optical fiber guides light by total internal reflection.|Doubling power is a gain of about 3 dB.|A multimeter measures current in series.|A voltmeter connects in parallel.|An oscilloscope shows voltage against time.|PWM controls average power by changing duty cycle.|A microcontroller puts CPU, memory and I/O on one chip.`.split("|");
+function renderFacts(){
+  const read = (user && user.read) || [];
+  $("factNote").textContent = `Flip a gift to read it. +2 points for each new fact. ${read.length}/${FACTS.length} opened.`;
+  FACTS.forEach((t, i) => {
+    let c = $("fact" + i);
+    if (!c) {
+      c = document.createElement("button"); c.id = "fact" + i; c.className = "flip";
+      c.innerHTML = `<div><div class="face front"><span></span></div><div class="face back">${t}</div></div>`;
+      c.onclick = () => {
+        c.classList.toggle("on"); sfx("flip");
+        if (user && !(user.read || []).includes(i)) { user.read = [...(user.read || []), i]; award(2); }
+      };
+      $("factList").append(c);
+    }
+    c.querySelector("span").textContent = read.includes(i) ? "✓ Opened" : "Gift " + (i + 1);
+  });
+}
+
+/* ---------- Games ---------- */
+let streak = 0, liveGame = null, pending = null;
+function cheat(reason){
+  if (!liveGame) return;
+  const title = liveGame, lost = Math.min(LEVELS[level][1], score(user));
+  liveGame = null; gameToken++; streak = 0; stopGameMusic();
+  if (user) { user.penalty = (user.penalty || 0) + lost; store(); updateUI(); syncScoreToCloud(); }
+  pending = { title, msg: `🚨 ${reason} <b>-${lost} points.</b> Here is a new question.` };
+  $("stage").textContent = "Your new question will load when you return.";
+  setTimeout(resume);
+}
+function resume(){
+  if (!pending || document.hidden || !document.hasFocus() || $("games").classList.contains("hidden")) return;
+  const { title, msg } = pending;
+  playGame(title);
+  $("stage").insertAdjacentHTML("afterbegin", `<p class="mb-3 p-2 rounded-lg bg-red-700" role="alert">${msg}</p>`);
+}
+window.addEventListener("focus", () => setTimeout(resume));
+document.addEventListener("visibilitychange", () => setTimeout(resume));
+$("tabs").addEventListener("click", () => setTimeout(resume));
+document.addEventListener("visibilitychange", () => { if (document.hidden) cheat("You left the page during a game."); });
+window.addEventListener("blur", () => cheat("You switched away during a game."));
+["copy","cut"].forEach(type => document.addEventListener(type, e => {
+  if (liveGame && e.target.parentElement.closest("#stage")) { e.preventDefault(); cheat("Copying a question is not allowed."); }
+}));
+const svg = (body, w = 320, h = 150) => `<svg viewBox="0 0 ${w} ${h}" class="w-full max-w-md mx-auto">${body}</svg>`;
+const wire = (d, on = true) => `<path d="${d}" class="wire${on ? " live" : ""}"/>`;
+const txt = (x, y, t) => `<text x="${x}" y="${y}">${t}</text>`;
+const res = (x, y, label) => `<path d="M${x} ${y}l5 -10 9 20 9 -20 9 20 9 -20 9 20 6 -10" class="wire" style="stroke:#ff9d5c"/>` + txt(x + 28, y - 16, label);
+const ohmCircuit = (v, i, r) => svg(wire("M30 68V30H132") + wire("M188 30H290V55") + wire("M290 95V130H30V82") + `<path d="M12 68H48M21 82H39" class="wire" style="stroke:#fff"/><circle cx="290" cy="75" r="20" class="wire"/>` + res(132, 30, r) + txt(72, 80, v) + txt(290, 80, "A") + txt(240, 80, i));
+function confetti(){
+  for (let i = 0; i < 25; i++) {
+    const c = document.createElement("span"); c.className = "flake"; c.textContent = pick(["🎄","⭐","🎁","⚡"]);
+    c.style.cssText = `left:${rand(95)}%;animation-duration:${2 + rand(2)}s;animation-iteration-count:1;z-index:40`;
+    document.body.append(c); setTimeout(() => c.remove(), 4000);
+  }
+}
+let level = 0;
+const LEVELS = [["Easy",5,30],["Normal",10,20],["Hard",20,15]];
+const fmt = x => String(+x.toFixed(3));
+const ohms = x => x >= 1e6 ? fmt(x / 1e6) + " MΩ" : x >= 1e3 ? fmt(x / 1e3) + " kΩ" : fmt(x) + " Ω";
+const nums = (a, f = fmt) => ({ a: f(a), opts: shuffle([a, a * 10, a * 2, a / 2].map(f)) });
+const WHY = {
+  "Henry":"Inductance is measured in henries.", "Hertz":"One hertz is one cycle per second.", "Voltage regulation":"In reverse breakdown a Zener holds a nearly constant voltage.", "4":"One hex digit has 16 values, which is 2 to the 4th.", "Ampere":"Current is charge per second, measured in amperes.", "Farad":"A farad is one coulomb of charge stored per volt.",
+  "Flip-flop":"It has two stable states, so it holds one bit.", "TRIAC":"A TRIAC conducts in both directions, while an SCR or diode conducts one way.",
+  "R × C":"The time constant τ = RC, the time to reach about 63% of the final charge.", "NAND":"Every other logic gate can be built from NAND gates.",
+  "120 Hz":"Full-wave rectification uses both half cycles, so ripple is 2 × 60 Hz.", "8 kHz":"Nyquist: sample at least twice 4 kHz. In practice, slightly above it.",
+  "Infinite":"An ideal op-amp draws no input current.", "Light-Emitting Diode":"It is a diode that gives off light when forward biased.",
+  "Pulse Width Modulation":"It changes how wide the on-pulses are to control average power.", "Metal-Oxide-Semiconductor Field-Effect Transistor":"An electric field through an oxide-insulated gate controls the channel.",
+  diode:"A diode mainly lets current flow one way.", relay:"A relay is an electrically operated switch.", sensor:"A sensor turns a physical quantity into a signal.",
+  voltage:"Voltage is the potential difference that pushes current.", circuit:"A circuit is a path for current.", antenna:"An antenna sends or receives radio waves.",
+  oscillator:"An oscillator produces a repeating signal.", transistor:"A transistor switches or amplifies signals.", capacitance:"Capacitance is charge stored per volt."
+};
+const bank = sets => { const decks = [[],[],[]]; return () => {
+  if (!decks[level].length) decks[level] = shuffle(sets[level].split(";"));
+  const [q, a, ...w] = decks[level].pop().split("|"); return { q, a, why: WHY[a], opts: shuffle([a, ...w]) }; }; };
+const live = [[],[],[]];
+async function loadLive(lv){
+  const res = await fetch(`https://opentdb.com/api.php?amount=30&category=18&type=multiple&encode=url3986&difficulty=${["easy","medium","hard"][lv]}`);
+  const data = await res.json();
+  if (data.response_code !== 0) throw new Error("busy");
+  const d = decodeURIComponent;
+  live[lv] = data.results.map(r => ({ q: d(r.question), a: d(r.correct_answer), w: r.incorrect_answers.map(d) }));
+}
+const mixed = make => () => {
+  const x = make();
+  if (rand(2)) return x;
+  const shown = pick(x.opts);
+  return { q: `${x.q}<br>Proposed answer: <b>${shown}</b>. True or false?`, a: shown === x.a ? "True" : "False", opts: ["True","False"], why: `The answer is ${x.a}. ${x.why}` };
+};
+const GAMES = {
+  "🌐 Live tech quiz": () => { const x = live[level].pop(); return { q: esc(x.q), a: x.a, opts: shuffle([x.a, ...x.w]), why: `${esc(x.a)} is the answer listed by Open Trivia DB (CC BY-SA 4.0). It gives no explanation.` }; },
+  "🧠 ECE quiz": mixed(bank(["Unit of current?|Ampere|Volt|Ohm;Unit of capacitance?|Farad|Henry|Tesla;Which stores one bit?|Flip-flop|Resistor|Fuse;Unit of inductance?|Henry|Farad|Ohm;Unit of frequency?|Hertz|Watt|Volt",
+    "Which conducts both ways?|TRIAC|SCR|Diode;RC time constant?|R × C|R ÷ C|C ÷ R;Universal gate?|NAND|XOR|AND;A Zener diode is used for?|Voltage regulation|Light detection|Energy storage;Bits in one hex digit?|4|2|8",
+    "Ripple frequency of a full-wave rectifier on 60 Hz?|120 Hz|60 Hz|30 Hz;Minimum sampling rate for a 4 kHz signal?|8 kHz|4 kHz|2 kHz;Ideal op-amp input impedance?|Infinite|Zero|50 Ω"])),
+  "🎨 Resistor value": () => {
+    const colors = ["#111","#7b3f00","#d00","#f70","#fd0","#080","#06c","#73c","#888","#fff"];
+    const d = [rand(9) + 1, rand(10)]; if (level === 2) d.push(rand(10));
+    const m = rand([3,5,4][level]);
+    const bands = [...d.map(x => colors[x]), colors[m], level === 2 ? colors[1] : "#c9a227"];
+    if (rand(2)) {
+      const names = "black,brown,red,orange,yellow,green,blue,violet,grey,white".split(",");
+      const code = (ds, mm) => [...ds, mm].map(k => names[k]).join("-");
+      const value = Number(d.join("")) * 10 ** m, right = code(d, m);
+      const wrong = [code(d, m + 1), code(d, (m + 9) % 10), code([...d].reverse(), m), code([...d.slice(0, -1), (d[d.length - 1] + 1) % 10], m)];
+      return { q: `Which color bands make ${ohms(value)}? (tolerance band left out)`, a: right, opts: shuffle([right, ...[...new Set(wrong)].filter(w => w !== right).slice(0, 3)]), why: `${d.join("")} × ${10 ** m} = ${ohms(value)}, so the bands are ${right}.` };
+    }
+    const x = [95,123,151,179,225];
+    return { q: svg(wire("M5 60H70", false) + wire("M250 60H315", false) + `<rect x="70" y="30" width="180" height="60" rx="24" fill="#e3bd8a"/>` + bands.map((c, i) => `<rect x="${x[level === 2 || i < 3 ? i : 4]}" y="30" width="14" height="60" fill="${c}"/>`).join("")) + "Read the bands from left to right.", why: `Digits ${d.join("")} × multiplier ${10 ** m} = ${ohms(Number(d.join("")) * 10 ** m)}. Colors 0 to 9: black, brown, red, orange, yellow, green, blue, violet, grey, white.`, ...nums(Number(d.join("")) * 10 ** m, ohms) };
+  },
+  "🔌 Logic gates": null,
+  "⚡ Ohm’s law": () => {
+    const i = rand(5 + level * 5) + 1, r = (rand(12) + 1) * 10, v = i * r;
+    const kind = pick(level ? ["V","I","R","P"] : ["V","I","R"]);
+    const [V, I, R, ans, ask, why] = {
+      V: ["V = ?", i + " A", r + " Ω", v, "voltage (V)", `V = I × R = ${i} × ${r} = ${v} V.`],
+      I: [v + " V", "I = ?", r + " Ω", i, "current (A)", `I = V ÷ R = ${v} ÷ ${r} = ${i} A.`],
+      R: [v + " V", i + " A", "R = ?", r, "resistance (Ω)", `R = V ÷ I = ${v} ÷ ${i} = ${r} Ω.`],
+      P: level === 2 ? ["", i + " A", r + " Ω", i * v, "power (W)", `P = I² × R = ${i}² × ${r} = ${i * v} W.`] : [v + " V", i + " A", "", i * v, "power (W)", `P = V × I = ${v} × ${i} = ${i * v} W.`]
+    }[kind];
+    return { q: ohmCircuit(V, I, R) + `Find the ${ask}.`, why, ...nums(ans) };
+  },
+  "🔗 Series / parallel": () => {
+    const a = (rand(9) + 1) * 10, b = (rand(9) + 1) * 10, c = (rand(9) + 1) * 10, par = a * b / (a + b);
+    const [t, v] = [[`${a} Ω and ${b} Ω in series`, a + b], [`${a} Ω and ${b} Ω in parallel`, par], [`${a} Ω parallel ${b} Ω, then ${c} Ω in series`, par + c]][level];
+    const miss = rand(2), A = a + " Ω", B = miss && level < 2 ? "?" : b + " Ω";
+    const draw = level === 0 ? wire("M10 75H60") + res(60, 75, A) + wire("M116 75H190") + res(190, 75, B) + wire("M246 75H310")
+      : wire("M10 75H40V40H80") + res(80, 40, A) + wire("M136 40H170V75") + wire("M40 75V115H80") + res(80, 115, B) + wire("M136 115H170V75H210") + (level === 2 ? res(210, 75, miss ? "?" : c + " Ω") + wire("M266 75H310") : wire("M210 75H310"));
+    return { q: svg(draw) + (miss ? `Total = ${ohms(v)}. Find the missing resistor.` : "Total resistance?"), why: miss ? `The missing resistor is ${level === 2 ? c : b} Ω. ` + ["Series: subtract the known resistor from the total.", "Parallel: 1/R = 1/total − 1/known.", "Subtract the parallel part from the total."][level] : [`Series adds: ${a} + ${b}`, `Parallel: (${a} × ${b}) ÷ (${a} + ${b})`, `Parallel part (${a} × ${b}) ÷ (${a} + ${b}), then add ${c}`][level] + ` = ${ohms(v)}.`, ...nums(miss ? (level === 2 ? c : b) : v, ohms) };
+  },
+  "🔢 Number bases": () => {
+    const n = rand([16,256,4096][level]) + 1, h = n.toString(16).toUpperCase();
+    const [q, a] = pick([[`Hex ${h} in decimal?`, String(n)], [`Decimal ${n} in hex?`, h], [`Binary ${n.toString(2)} in hex?`, h]]);
+    return { q, a, why: `Hex ${h} = binary ${n.toString(2)} = decimal ${n}.` };
+  },
+  "🔤 Word lab": () => {
+    const w = pick([["diode","relay","sensor"],["voltage","circuit","antenna"],["oscillator","transistor","capacitance"]][level]);
+    return { q: rand(2) ? "Unscramble: " + shuffle(w).join("").toUpperCase() : "Fill in the vowels: " + w.replace(/[aeiou]/g, "_").toUpperCase(), a: w, why: `${w.toUpperCase()}: ${WHY[w]}` };
+  },
+  "📡 Acronyms": () => {
+    const list = "LED|Light-Emitting Diode,PWM|Pulse Width Modulation,ADC|Analog-to-Digital Converter,DAC|Digital-to-Analog Converter,SCR|Silicon Controlled Rectifier,PCB|Printed Circuit Board,RFID|Radio-Frequency Identification,IC|Integrated Circuit".split(",").map(x => x.split("|"));
+    const t = pick(list), k = rand(2);
+    const others = shuffle(list.filter(x => x !== t)).slice(0, 3);
+    return { q: k ? `What does ${t[0]} stand for?` : `Which acronym means ${t[1]}?`, a: t[k], opts: shuffle([t, ...others].map(x => x[k])), why: `${t[0]} stands for ${t[1]}.` };
+  },
+  "💡 Bit switches": null, "🎄 Light memory": null, "🎁 Catch the gift": null, "❄ Guess the number": null
+};
+function playGame(title){
+  startGameMusic(title);
+  liveGame = title; pending = null;
+  const token = ++gameToken, pts = LEVELS[level][1], s = $("stage");
+  const head = q => s.innerHTML = `<h2 class="text-2xl">${title}</h2><small>${LEVELS[level][0]}: ${pts} points</small><div class="text-xl my-3 leading-loose">${q}</div><div id="area" class="flex flex-wrap justify-center gap-2"></div><p id="msg" class="mt-3 text-lg" role="status"></p>`;
+  const button = (label, fn) => { const b = document.createElement("button"); b.className = "btn"; b.textContent = label; b.onclick = fn; $("area").append(b); return b; };
+  const say = t => $("msg").textContent = t;
+  let done = false, why = "";
+  const finish = (ok, text) => { if (done) return; done = true; liveGame = null; streak = ok ? streak + 1 : 0; if (ok) confetti(); stopGameMusic(); sfx(ok ? "win" : "lose"); if (ok) award(pts); say(ok ? `🎉 Correct! +${pts} 🔥 Streak: ${streak}` : text); if (why) $("msg").insertAdjacentHTML("beforeend", `<br><small>💡 Why: ${why}</small>`);
+    $("msg").insertAdjacentHTML("beforeend", `<br><b id="count" class="text-3xl text-yellow-300"></b>`);
+    let secs = 6;
+    const next = () => {
+      if (document.hidden || !document.hasFocus()) return later(500, next);
+      if (secs === 0) return playGame(title);
+      $("count").textContent = `Next question in ${secs--}`;
+      later(1000, next);
+    };
+    next();
+    button("Stop", () => { gameToken++; $("stage").textContent = "Pick a game to start."; }); };
+  const typed = fn => {
+    const i = document.createElement("input"); i.className = "in !w-40"; i.setAttribute("aria-label", "Answer"); $("area").append(i);
+    const go = () => { if (!done && i.value.trim()) fn(i.value.trim().toLowerCase()); };
+    i.onkeydown = e => { if (e.key === "Enter") go(); };
+    button("Check", go);
+  };
+  const later = (ms, fn) => setTimeout(() => { if (token === gameToken) fn(); }, ms);
+  if (title.includes("Live") && !live[level].length) {
+    liveGame = null; head("Fetching new questions from the internet…");
+    loadLive(level).then(() => { if (token === gameToken) playGame(title); })
+      .catch(() => { if (token !== gameToken) return; say("Could not load questions. Trying again shortly."); later(6000, () => playGame(title)); });
+  } else if (title.includes("Logic")) {
+    const n = level + 2, ops = { AND: (a,b) => a & b, OR: (a,b) => a | b, XOR: (a,b) => a ^ b, NAND: (a,b) => 1 - (a & b), NOR: (a,b) => 1 - (a | b) };
+    const run = (g, v) => g.reduce((out, op, k) => ops[op](out, v[k + 1]), v[0]);
+    let gates;
+    const want = rand(2), goalText = want ? "lights up" : "stays OFF";
+    do gates = Array.from({ length: n - 1 }, () => pick(Object.keys(ops)));
+    while (run(gates, Array(n).fill(0)) === want || ![...Array(2 ** n).keys()].some(m => run(gates, [...Array(n).keys()].map(k => m >> k & 1)) === want));
+    const v = Array(n).fill(0);
+    const draw = powered => {
+      let body = "", out = v[0], x = 60, y = 40;
+      v.forEach((bit, k) => body += txt(12, k ? 55 + (k - 1) * 35 : 35, "ABCD"[k]));
+      gates.forEach((g, k) => {
+        x = 60 + k * 80; y = 40 + k * 35;
+        body += k ? wire(`M${x - 34} ${y - 35}H${x - 14}V${y - 10}H${x + 6}`, powered && out) : wire(`M22 30H${x + 6}`, v[0]);
+        body += wire(`M22 ${y + 10}H${x + 6}`, v[k + 1]);
+        const shape = g.includes("AND") ? `M${x} ${y - 18}h20a18 18 0 0 1 0 36h-20z` : `M${x} ${y - 18}q30 0 42 18q-12 18-42 18q14-18 0-36z`;
+        body += `<path d="${shape}" fill="#b3202e" stroke="#fff" stroke-width="2"/>` + (g[0] === "N" ? `<circle cx="${x + 43}" cy="${y}" r="4" fill="#fff"/>` : "") + (g === "XOR" ? `<path d="M${x - 6} ${y - 18}q14 18 0 36" class="wire"/>` : "") + txt(x + 19, y + 33, g);
+        out = ops[g](out, v[k + 1]);
+      });
+      const lit = powered && out;
+      body += wire(`M${x + 46} ${y}H300`, lit) + `<circle cx="310" cy="${y}" r="14" fill="${lit ? "#ffe25a" : "#333"}" stroke="#fff" ${lit ? 'style="filter:drop-shadow(0 0 10px #ffe25a)"' : ""}/>`;
+      $("board2").innerHTML = svg(body, 335, 45 + n * 35);
+      return out;
+    };
+    head(`Set the switches so the LED ${goalText}, then power on. One try!<div id="board2"></div>`);
+    v.forEach((bit, k) => {
+      const b = button(`${"ABCD"[k]}: 0`, () => { if (done) return; v[k] ^= 1; b.textContent = `${"ABCD"[k]}: ${v[k]}`; b.style.background = v[k] ? "#0f9d6b" : ""; draw(false); });
+    });
+    button("⚡ Power on", () => {
+      if (done) return;
+      let out = v[0];
+      const steps = gates.map((g, k) => { const line = `${out} ${g} ${v[k + 1]} = ${ops[g](out, v[k + 1])}`; out = ops[g](out, v[k + 1]); return line; });
+      const m = [...Array(2 ** n).keys()].find(m => run(gates, [...Array(n).keys()].map(k => m >> k & 1)) === want);
+      why = `${steps.join(", then ")}. One winning setting: ${[...Array(n).keys()].map(k => "ABCD"[k] + "=" + (m >> k & 1)).join(", ")}.`;
+      finish(draw(true) === want, "The LED did the opposite.");
+    });
+    draw(false);
+  } else if (title.includes("Bit switches")) {
+    const n = [4,6,8][level], goal = rand(2 ** n - 1) + 1; let value = 0;
+    const part = rand(goal);
+    head(`Switch on bits to make <b>${pick([goal, "hex " + goal.toString(16).toUpperCase(), `${part} + ${goal - part}`])}</b>`);
+    for (let k = n - 1; k >= 0; k--) {
+      const b = button("0", () => { if (done) return; value ^= 1 << k; const on = value >> k & 1; b.textContent = on; b.style.background = on ? "#0f9d6b" : ""; if (value === goal) { why = `${goal} in binary is ${goal.toString(2)}. Each switch is worth a power of 2.`; finish(true); } });
+    }
+  } else if (title.includes("memory")) {
+    const lights = ["🔴","🟢","🟡","🔵"], seq = Array.from({ length: 4 + level * 2 }, () => pick(lights)); let at = 0;
+    head("Memorize: " + seq.join(" "));
+    const back = rand(2), order = back ? [...seq].reverse() : seq;
+    why = "The correct taps were " + order.join(" ");
+    later(3000 + level * 1000, () => {
+      head(back ? "Tap the lights in REVERSE order." : "Tap the lights in the same order.");
+      lights.forEach(c => button(c, () => {
+        if (done) return;
+        if (c !== order[at]) return finish(false, "Wrong light.");
+        say(`${++at} of ${seq.length}`);
+        if (at === seq.length) finish(true);
+      }));
+    });
+  } else if (title.includes("Catch")) {
+    const limit = [900,600,400][level]; let shown = 0;
+    const coal = rand(3) === 0;
+    head(`Tap a gift within ${limit} ms. Never tap coal!`); why = coal ? "That was coal, so the right move was to wait." : `The gift must be tapped within ${limit} ms.`;
+    const b = button("Wait…", () => finish(shown && !coal && Date.now() - shown < limit, shown ? (coal ? "You tapped coal." : "Too slow.") : "Too early."));
+    later(1500 + rand(2500), () => { if (!done) { shown = Date.now(); b.textContent = coal ? "🪨" : "🎁"; b.style.fontSize = "3rem"; if (coal) later(1500, () => finish(true)); } });
+  } else if (title.includes("Guess")) {
+    const max = [50,100,500][level], n = rand(max) + 1; let tries = [8,8,10][level];
+    head(`A number from 1 to ${max}. ${pick([`It is ${n % 2 ? "odd" : "even"}.`, `It is ${n > max / 2 ? "above" : "not above"} ${max / 2}.`, `Its last digit is ${n % 10}.`])} You have ${tries} tries.`);
+    why = `The number was ${n}. Guessing the middle of the remaining range finds it fastest.`;
+    typed(v => {
+      if (+v === n) return finish(true);
+      if (--tries === 0) return finish(false, "Out of tries. It was " + n);
+      say(`${+v < n ? "Higher" : "Lower"}. ${tries} left`);
+    });
+  } else {
+    const { q, a, opts, why: reason } = GAMES[title](); why = reason; let left = LEVELS[level][2] * (opts ? 1 : 2);
+    head(q + `<progress id="bar"></progress><div id="clock" class="text-sm"></div>`);
+    const check = v => finish(v === a.toLowerCase(), "Answer: " + a);
+    if (opts) opts.forEach(o => button(o, () => check(o.toLowerCase()))); else typed(check);
+    const tick = () => { if (done) return; if (!$("bar").dataset.set) { $("bar").max = left; $("bar").dataset.set = 1; } $("bar").value = left; $("clock").textContent = `⏳ ${left}s`; if (left-- <= 0) return finish(false, "Time’s up. Answer: " + a); later(1000, tick); };
+    tick();
+  }
+}
+LEVELS.forEach(([name, p], i) => {
+  const b = document.createElement("button"); b.className = "pick card !py-1" + (i ? "" : " on"); b.textContent = `${name} +${p}`;
+  b.onclick = () => { level = i; liveGame = null; pending = null; gameToken++; stopGameMusic(); [...$("levels").children].forEach(x => x.classList.toggle("on", x === b)); $("stage").textContent = "Pick a game to start."; };
+  $("levels").append(b);
+});
+Object.keys(GAMES).forEach(t => {
+  const b = document.createElement("button"); b.className = "card font-bold hover:!border-yellow-300"; b.textContent = t; b.onclick = () => playGame(t); $("gameMenu").append(b);
+});
+
+/* ---------- Certificate ---------- */
+function drawCert(){
+  const c = $("certCanvas").getContext("2d");
+  c.fillStyle = "#fffaf0"; c.fillRect(0, 0, 1100, 780);
+  c.strokeStyle = "#c62835"; c.lineWidth = 24; c.strokeRect(24, 24, 1052, 732);
+  c.strokeStyle = "#0a5c45"; c.lineWidth = 6; c.strokeRect(52, 52, 996, 676);
+  c.textAlign = "center";
+  const line = (t, y, size, color) => { c.fillStyle = color; c.font = `bold ${size}px Georgia`; c.fillText(t, 550, y, 940); };
+  line("🎄 CSPC Tech Hub 🎄", 160, 40, "#0a5c45");
+  line("Certificate of Participation", 250, 62, "#c62835");
+  line("presented to", 330, 28, "#333");
+  line(user ? user.name : "", 420, 64, "#08152f");
+  line(user ? user.course : "", 480, 30, "#333");
+  line(`for earning ${score(user)} points in the Christmas Edition`, 570, 30, "#333");
+  line(new Date().toLocaleDateString("en-PH", { dateStyle: "long" }), 660, 26, "#555");
+}
+function downloadCert(){
+  const a = document.createElement("a");
+  a.download = "CSPC-TechHub-Certificate.png"; a.href = $("certCanvas").toDataURL(); a.click();
+}
+
+/* ---------- Start ---------- */
+[["facts","ECE Fact Cards"],["games","Mini-Games"],["board","Live Leaderboard"],["cert","Certificate"]].forEach(([id, label], i) => {
+  const b = document.createElement("button");
+  b.className = "tab card !py-2" + (i ? "" : " on"); b.textContent = label;
+  b.onclick = () => {
+    if (id !== "games" && liveGame) cheat("You opened another section during a game.");
+    else if (id !== "games") { gameToken++; stopGameMusic(); $("stage").textContent = "Pick a game to start."; }
+    document.querySelectorAll("main section").forEach(s => s.classList.toggle("hidden", s.id !== id));
+    document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t === b));
+  };
+  $("tabs").append(b);
+});
+["🎅","⛄","🦌","🧝","🐧"].forEach(m => {
+  const b = document.createElement("button"); b.type = "button"; b.className = "pick card !p-2"; b.textContent = m; b.onclick = () => { stopCam(); setAvatar(m); }; $("mascots").append(b);
+});
+for (let i = 0; i < 35; i++) {
+  const f = document.createElement("span"); f.className = "flake"; f.textContent = "❄"; f.setAttribute("aria-hidden", "true");
+  f.style.cssText = `left:${rand(98)}%;font-size:${8 + rand(14)}px;animation-duration:${8 + rand(10)}s;animation-delay:-${rand(15)}s`;
+  document.body.append(f);
+}
+try {
+  const saved = JSON.parse(localStorage.getItem("cspcUser"));
+  if (saved && ![saved.name, saved.email, saved.course].some(isBad)) user = saved;
+} catch (e) {}
+listenBoard(); updateUI();
+if (user) syncScoreToCloud(); else openModal(false);
+</script>
+</body>
+</html>
